@@ -3,66 +3,94 @@ Step 6 - Zip the project folder as <Name>_GIS.zip and verify the zipped project 
 
 Usage: python-qgis.bat 06_package.py [FirstName_M_LastName] [verify_dir]   (default name: Fulton_Q_Shannon)
 """
-import os
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
 import shutil
 import sys
 import zipfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qgis_env as Q  # noqa: E402
 
-NAME = (sys.argv[1] if len(sys.argv) > 1 else "Fulton_Q_Shannon") + "_GIS"
-ROOT = Q.ROOT
-OUT_DIR = os.path.join(ROOT, "submission")
-ZIP = os.path.join(OUT_DIR, NAME + ".zip")
-
-SKIP_DIRS = {"submission", "__pycache__", ".venv", ".git"}
+SKIP_DIRS = frozenset({"submission", "__pycache__", ".venv", ".git"})
+SKIP_SUFFIXES = (".gpkg-wal", ".gpkg-shm", ".lock", ".pdf")
 
 
-def include(rel):
-    parts = rel.replace("\\", "/").split("/")
+def should_include(rel_path: Path) -> bool:
+    """Predicate deciding whether a project-relative path belongs in the submission zip."""
+    parts = rel_path.parts
     if parts[0] in SKIP_DIRS or "__pycache__" in parts:
         return False
-    # cached REST pages (raw JSON) are re-creatable; the merged raw GeoPackage is kept
-    if rel.replace("\\", "/").startswith("data/raw/") and rel.endswith(".json") and len(parts) > 3:
+    posix = rel_path.as_posix()
+    # Cached REST pages (raw JSON) are re-creatable; the merged raw GeoPackage is kept.
+    if posix.startswith("data/raw/") and posix.endswith(".json") and len(parts) > 3:
         return False
-    if rel.endswith((".gpkg-wal", ".gpkg-shm", ".lock", ".pdf")):
-        return False
-    return True
+    return not posix.endswith(SKIP_SUFFIXES)
 
 
-os.makedirs(OUT_DIR, exist_ok=True)
-if os.path.exists(ZIP):
-    os.remove(ZIP)
-n = 0
-with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-    for d, dirs, files in os.walk(ROOT):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
-        for f in files:
-            full = os.path.join(d, f)
-            rel = os.path.relpath(full, ROOT)
-            if include(rel):
-                z.write(full, os.path.join(NAME, rel))
-                n += 1
-print(f"zipped {n} files -> {ZIP} ({os.path.getsize(ZIP) / 1e6:.1f} MB)")
+def iter_package_files(root: Path, predicate: Callable[[Path], bool]) -> Iterator[tuple[Path, Path]]:
+    """Yield `(absolute_path, relative_path)` pairs matching `predicate` under `root`."""
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root)
+        if predicate(rel):
+            yield path, rel
 
-# ---- verify: unzip elsewhere and open the project from there ----
-verify = sys.argv[2] if len(sys.argv) > 2 else os.path.join(OUT_DIR, "_verify")
-shutil.rmtree(verify, ignore_errors=True)
-with zipfile.ZipFile(ZIP) as z:
-    z.extractall(verify)
-Q.start()
-from qgis.core import QgsProject  # noqa: E402
 
-p = QgsProject.instance()
-assert p.read(os.path.join(verify, NAME, "CS12_Roadway_Enrichment.qgz"))
-bad = []
-for lyr in p.mapLayers().values():
-    src = lyr.source()
-    local = lyr.providerType() == "ogr"
-    ok = lyr.isValid() and (not local or os.path.normcase(verify) in os.path.normcase(src))
-    print(f"  {'OK ' if ok else 'BAD'} {lyr.providerType():20s} {lyr.name()}")
-    if not ok:
-        bad.append(lyr.name())
-p.clear()
-print("VERIFY:", "all layers valid and resolved inside the unzipped copy" if not bad else f"problems: {bad}")
+def main(argv: Sequence[str] | None = None) -> None:
+    args = list(sys.argv[1:] if argv is None else argv)
+    package_name = (args[0] if args else "Fulton_Q_Shannon") + "_GIS"
+    root = Q.PATHS.root
+    out_dir = root / "submission"
+    zip_path = out_dir / f"{package_name}.zip"
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if zip_path.exists():
+        zip_path.unlink()
+
+    # Stream matching files into a single top-level <Name>_GIS/ folder inside the archive.
+    count = 0
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for abs_path, rel_path in iter_package_files(root, should_include):
+            zf.write(abs_path, Path(package_name) / rel_path)
+            count += 1
+    print(f"zipped {count} files -> {zip_path} ({zip_path.stat().st_size / 1e6:.1f} MB)")
+
+    # Extract to an isolated directory and verify every local OGR layer resolves inside it.
+    custom_verify = len(args) > 1
+    verify_dir = Path(args[1]) if custom_verify else out_dir / "_verify"
+    shutil.rmtree(verify_dir, ignore_errors=True)
+    bad: list[str] = []
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(verify_dir)
+        with Q.qgis_session():
+            from qgis.core import QgsProject  # noqa: E402
+
+            proj = QgsProject.instance()
+            if not proj.read(str(verify_dir / package_name / "CS12_Roadway_Enrichment.qgz")):
+                raise RuntimeError("Failed to open packaged QGIS project")
+            # Normalize to POSIX lowercase so Windows backslash/drive-case differences never cause false negatives.
+            verify_norm = verify_dir.resolve().as_posix().casefold()
+            for lyr in proj.mapLayers().values():
+                is_local = lyr.providerType() == "ogr"
+                src_norm = lyr.source().replace("\\", "/").casefold()
+                ok = lyr.isValid() and (not is_local or verify_norm in src_norm)
+                print(f"  {'OK ' if ok else 'BAD'} {lyr.providerType():20s} {lyr.name()}")
+                if not ok:
+                    bad.append(lyr.name())
+            proj.clear()
+    finally:
+        if not custom_verify:
+            shutil.rmtree(verify_dir, ignore_errors=True)
+
+    print("VERIFY:", "all layers valid and resolved inside the unzipped copy" if not bad else f"problems: {bad}")
+    if bad:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

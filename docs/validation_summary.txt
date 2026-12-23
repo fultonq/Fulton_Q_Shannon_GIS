@@ -1,4 +1,4 @@
-== Layers in X:\gis-cs12-data-scientist\data\output\CS12_Roadway_Enrichment.gpkg
+== Layers in data/output/CS12_Roadway_Enrichment.gpkg
   permit_snap_lines                    10,008  Line String
   permits_filtered_snapped             10,008  Point
   permits_filtered_original            10,008  Point
@@ -7,6 +7,8 @@
   roadway_subblock_permits_and_sr          98  Line String
   summary_permits_by_subblock           2,525  None
   summary_sr_by_subblock                  541  None
+  layer_styles                              6  None
+  geoprocessing_history                    44  None
 == Enrichment fields: [('SUBBLOCKKEY', 'String'), ('PRMT_CNT', 'Integer'), ('PRMT_MAXEX', 'DateTime'), ('SR_CNT', 'Integer'), ('SR_MAXINIT', 'DateTime'), ('HAS_PRMT', 'Integer'), ('HAS_SR', 'Integer'), ('BOTH_FLAG', 'Integer'), ('FLAG_CAT', 'String')]
 == Subblocks by ROADTYPE: [['1', 22393], ['2', 121], ['3', 590]]
 == FLAG_CAT: [['Permits + SRs', 98, 438, 128], ['SRs only', 443, 0, 515], ['Permits only', 2427, 9496, 0], ['Neither', 20136, 0, 0]]
@@ -18,6 +20,7 @@
 == SR counted check: [[643, 643]]
 == Duplicate permits in snapped layer: [[0]]
 == Snapped permits lying on their street/svc/ramp subblock (n, within 1 cm): [[9934, 9934]]
+== Shapefile parity check: OK (all 6 match GPKG)
 == Top 10 blocks with permits AND SRs:
     ['56aff6711bad98f2a17bcfa20b17d6fa', '13TH ST NE', 'Block Only', 'Block Only', 70, '2026/12/08 10:00:00+00', 1, '2026/06/28 20:12:21+00']
     ['6c136b7900c1d187f38bdb5b57646013', 'COLUMBIA RD NW', 'Block Only', 'Block Only', 34, '2026/12/12 09:00:00+00', 1, '2026/09/03 10:08:59+00']
