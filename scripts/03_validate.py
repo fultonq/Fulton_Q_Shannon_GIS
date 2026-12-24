@@ -191,7 +191,7 @@ def main() -> None:
 
         # Spatial check: every counted permit must sit within 1 cm of its assigned subblock centerline.
         snapped_chk = query(
-            "SELECT count(*), sum(ST_Distance(p.geom, s.geom) < 0.01) "
+            "SELECT count(*), coalesce(sum(ST_Distance(p.geom, s.geom) < 0.01), 0) "
             "FROM permits_filtered_snapped p JOIN roadway_subblock_enriched s ON s.SUBBLOCKKEY = p.SB_SUBBLOCKKEY "
             "WHERE p.COUNTED = 1"
         )
