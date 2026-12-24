@@ -126,8 +126,8 @@ def ogr_dataset(path: Path | str, *, update: bool = False) -> Iterator[Any]:
     try:
         yield ds
     finally:
-        # GDAL/OGR flushes SQLite/GeoPackage changes and releases file locks when the reference is dropped.
-        ds = None
+        # Close the datasource even while the caller retains its `as ds` binding.
+        ds.Destroy()
 
 
 def _jsonable(value: Any) -> Any:
