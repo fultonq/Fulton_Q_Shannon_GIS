@@ -21,7 +21,7 @@ SKIP_SUFFIXES = (".gpkg-wal", ".gpkg-shm", ".lock", ".pdf")
 def should_include(rel_path: Path) -> bool:
     """Predicate deciding whether a project-relative path belongs in the submission zip."""
     parts = rel_path.parts
-    if parts[0] in SKIP_DIRS or "__pycache__" in parts:
+    if any(part in SKIP_DIRS for part in parts):
         return False
     posix = rel_path.as_posix()
     # Cached REST pages (raw JSON) are re-creatable; the merged raw GeoPackage is kept.
